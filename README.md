@@ -114,3 +114,27 @@ The tests use a fake model and cost nothing. The eval run calls the real API (ab
 ## How far to trust the numbers
 
 The 54 cases were drafted with AI assistance, reviewed by me, and the prompt was tuned against them, so the scores are optimistic. Real inbound messages will be messier. One expectation (a one-line message containing only an email address) was relaxed after review because the model's answer, escalating to a human, was the right behavior. More cases from real messages are the next improvement.
+
+## What went wrong and what I changed
+
+I improved the prompt over four versions and used the eval set to check each change.
+
+| Version | Score | What I found | What I changed |
+|---|---|---|---|
+| v1 | 49/54 | Claude guessed company names from email domains (once it invented one), and a message that only *talked about* prompt injection was flagged as an attack. | Told it to extract only what is written in the message, and to flag injection only when the message tries to instruct the AI. |
+| v2 | 51/54 | Both v1 problems were fixed, but 3 new failures appeared: dental and property leads became "other". | My business description listed industries, so leads from other industries looked off-topic. I described the business by what customers ask for instead. |
+| v3 | 53/54 | A polite cold pitch from another company was labelled "partnership". | Added a rule: a company pitching its own services to us is spam; partnership means mutual collaboration. |
+| v4 | 54/54 | None left. | I also relaxed one test (company_01, a one-line message with only an email), because `needs_human` is the correct behaviour there. |
+
+**What I learned.** Fixing one problem can silently break something else. v2 looked like progress, and only the eval run showed it had broken three working cases. Without the evals I would have shipped it. I also changed one test to match the behaviour I wanted, so I note that openly. The 54/54 is optimistic: I tuned the prompt against these cases. The 10 holdout cases scored 9/10 on v1 and 10/10 on v2 to v4, which is a better sign, but it's a small sample.
+
+## Limitations
+
+- Evals: my 54 cases were used to tune the prompt, so the scores are optimistic. Only 10 are holdout. No cases come from real messages yet, and the set is too easy to separate Haiku from Sonnet.
+- `needs_human` and `suggested_reply` are not scored yet (for example, a reply promising a fake discount would pass).
+- The rate limiter lives in memory, so it resets on restart and works for a single instance only.
+- The daily spend cap can overshoot slightly under concurrent requests.
+- No database migrations: I delete the database when the schema changes. Alembic is the real fix.
+- `/metrics` loads all rows, which won't scale.
+- Duplicate requests count toward the rate limit.
+- The sandbox stores visitors' messages in the database and Airtable, so people shouldn't enter real personal details.
