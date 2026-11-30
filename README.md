@@ -53,7 +53,31 @@ Both models scored the same on this set, so I ship Haiku: about 20x cheaper and 
 - **Cost protection.** A per-visitor rate limit (5 per minute, 40 per day) and a daily spend cap stop a public demo from draining the API budget.
 - **Airtable sync that survives outages.** Leads are saved first, then upserted to Airtable in the background by fingerprint, so a retry never creates a second row. If Airtable is down the lead is marked `pending` and a retry endpoint syncs it later.
 - **Logs without personal data.** Each request logs ids, labels and numbers only. No message text, names, emails or phone numbers.
+## Architecture
 
+```mermaid
+flowchart TD
+    A["Visitor / form"] --> B["POST /leads"]
+    B --> C{"Rate limit OK? 5/min, 40/day per IP"}
+    C -- no --> C1["429 Too Many Requests"]
+    C -- yes --> D["Fingerprint: SHA-256 of normalized message + source"]
+    D --> E{"Already in database?"}
+    E -- yes --> E1["Return stored result (no Claude call, no cost)"]
+    E -- no --> F{"Daily spend cap reached?"}
+    F -- yes --> F1["429 Daily cap reached"]
+    F -- no --> G["Call Claude with JSON schema (up to 3 tries on rate-limit, connection or 5xx errors, with backoff)"]
+    G -- "API error, retries used up" --> H1["Return needs_human fallback, NOT saved, so a later retry can succeed"]
+    G -- reply --> I{"Passes Pydantic validation?"}
+    I -- yes --> J["Save to database"]
+    I -- "no, first time" --> K["Second call with the validation error fed back"]
+    K --> L{"Valid now?"}
+    L -- yes --> J
+    L -- no --> H2["needs_human fallback, saved for human review"]
+    H2 --> J
+    J --> M["Return JSON to caller"]
+    H1 --> M
+    J -. "background" .-> N["Airtable upsert by fingerprint"]
+```
 ## Run it locally
 
 ```bash
